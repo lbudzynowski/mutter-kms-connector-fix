@@ -26,6 +26,9 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
 
 [Sanitized evidence and limitations](evidence/results.md) · [Review and remaining gates](REVIEW.md)
 
+
+**Follow-up independent review (2026-12-20):** the upstream 51.0 source prerequisite and normal synchronous callback ownership reasoning were corroborated. See [source audit and package transaction experiment](evidence/followup-review.md). The exact Ubuntu source comparison and package transaction CI are pending at this checkpoint; build-only reproduction in isolation is acceptable with limitations, but installation on hardware remains gated pending actual session/rollback and targeted MST tests on a recoverable test system.
+
 ## Research reproduction on the same software version — installation not approved
 
 **Before starting:** Save work and maintain a usable local text console (Ctrl+Alt+F3), a recovery boot option, and a backup. A bad compositor build can prevent GUI login. These instructions deliberately stop on version drift. Never use `apt --allow-unauthenticated`, `--force`, or remove packages to force this build. All commands below run on your own test machine, not a remote-only session. The source/package versions must still be available through a trusted, signed Ubuntu archive; if not, obtain the exact versions from an official Ubuntu archive/snapshot or stop.
