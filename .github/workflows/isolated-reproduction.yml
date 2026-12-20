@@ -1,0 +1,63 @@
+name: Isolated signed-source reproduction (experimental)
+on:
+  push:
+    branches:
+      - ci/isolated-snapshot-reproduction
+    paths:
+      - .github/workflows/isolated-reproduction.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:stonking-20261117.1
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Bootstrap CA certificates from the signed official archive and pin the candidate snapshot
+        run: |
+          set -euxo pipefail
+          cat /etc/os-release
+          test "$(dpkg --print-architecture)" = amd64
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          ! grep -q '^Snapshot:' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i '/^Signed-By:/a Snapshot: 20261219T230000Z' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          apt-get update
+          apt-get install -y --no-remove --no-install-recommends git patch build-essential kmod
+      - uses: actions/checkout@11bd71901bbe5b16300ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify repository patch checksums
+        run: |
+          set -euxo pipefail
+          git rev-parse HEAD
+          sha256sum --strict -c SHA256SUMS
+      - name: Exact signed packages and source, unprivileged build with tests enabled
+        run: |
+          set -euxo pipefail
+          apt-cache policy gir1.2-mutter-51 libmutter-51-0 mutter-common mutter-common-bin
+          apt-cache showsrc mutter | grep -E '^Version:'
+          apt-get install -y --no-remove devscripts dpkg-dev sudo \
+            gir1.2-mutter-51=51.0-1ubuntu3 libmutter-51-0=51.0-1ubuntu3 \
+            mutter-common=51.0-1ubuntu3 mutter-common-bin=51.0-1ubuntu3
+          apt-get -y --no-remove build-dep mutter=51.0-1ubuntu3
+          useradd --create-home --shell /bin/bash ci-builder
+          mkdir -p /tmp/mutter-reproduction-repo
+          cp -a . /tmp/mutter-reproduction-repo/
+          chown -R ci-builder:ci-builder /tmp/mutter-reproduction-repo
+          runuser -u ci-builder -- bash /tmp/mutter-reproduction-repo/scripts/build.sh /home/ci-builder/work
+          runuser -u ci-builder -- bash /tmp/mutter-reproduction-repo/scripts/packages.sh /home/ci-builder/work install
+          # APT simulation only. Do not install the modified compositor in CI.
+          grep -E '^(Ok:|Fail:|Skipped:|Timeout:)' /home/ci-builder/work/build.log
+          # Actual rollback and KMS hardware/suspend validation need a separate matching VM/device.
