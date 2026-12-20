@@ -4,6 +4,9 @@ The two-hunk patch was printed and dry-run successfully by the original operator
 
 **Review verdict:** OK to share a limited research note; STOP for installation. Do not install based on this note.
 
+
+**Follow-up independent review (2026-12-20):** the upstream 51.0 source prerequisite and normal synchronous callback ownership reasoning were corroborated. See [source audit and package transaction experiment](evidence/followup-review.md). The exact Ubuntu source comparison and package transaction CI are pending at this checkpoint; build-only reproduction in isolation is acceptable with limitations, but installation on hardware remains gated pending actual session/rollback and targeted MST tests on a recoverable test system.
+
 - Signed snapshot `20261219T230000Z` and exact version build/simulation succeeded in CI; retain detailed logs and individually verify the DEB hashes, versions and simulation lines when accessible.
 - Inspect exact Ubuntu 51.0-1ubuntu3 source to determine whether the resource-list fix upstream commit de07dcb15332e0cbca1cf99d14809ad1f7b6b9ce (or equivalent) is already present, and verify synchronous task ownership for error/cancellation paths. The original source itself is not in this repository; the historical dry run alone is insufficient proof.
 - CI executed the new build and installation-simulation helpers successfully. Actual installation, restoration of all four original packages and a successful GNOME session restart must still be verified in a recoverable target environment. A simulation alone cannot enforce the later installation plan.
