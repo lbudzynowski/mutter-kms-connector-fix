@@ -27,7 +27,7 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
 [Sanitized evidence and limitations](evidence/results.md) · [Review and remaining gates](REVIEW.md)
 
 
-**Follow-up independent review (2026-12-20):** the upstream 51.0 source prerequisite and normal synchronous callback ownership reasoning were corroborated. See [source audit and package transaction experiment](evidence/followup-review.md). The exact Ubuntu source comparison and package transaction CI are pending at this checkpoint; build-only reproduction in isolation is acceptable with limitations, but installation on hardware remains gated pending actual session/rollback and targeted MST tests on a recoverable test system.
+**Follow-up independent review (2026-12-20):** the upstream 51.0 source prerequisite and normal synchronous callback ownership reasoning were corroborated. See [source audit and package transaction experiment](evidence/followup-review.md). The exact Ubuntu source comparison passed in [CI job 156252667069](https://github.com/lbudzynowski/mutter-kms-connector-fix/actions/runs/50638373041/job/156252667069) (all five files byte-match upstream 51.0); package transaction CI is pending; build-only reproduction in isolation is acceptable with limitations, but installation on hardware remains gated pending actual session/rollback and targeted MST tests on a recoverable test system.
 
 ## Research reproduction on the same software version — installation not approved
 
