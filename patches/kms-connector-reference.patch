@@ -1,0 +1,20 @@
+--- a/src/backends/native/meta-kms-connector.c
++++ b/src/backends/native/meta-kms-connector.c
+@@ -1107,7 +1107,7 @@
+                           gpointer         user_data,
+                           GError         **error)
+ {
+-  MetaKmsConnector *connector = user_data;
++  g_autoptr (MetaKmsConnector) connector = user_data;
+   MetaKmsDevice *device = meta_kms_connector_get_device (connector);
+   MetaKmsResourceChanges changes;
+ 
+@@ -1127,7 +1127,7 @@
+   meta_assert_not_in_kms_impl (kms);
+ 
+   ret = meta_kms_run_impl_task_sync (kms, update_connector_in_impl,
+-                                     reffed_connector, NULL);
++                                     g_steal_pointer (&reffed_connector), NULL);
+   return GPOINTER_TO_UINT (ret);
+ }
+ 
