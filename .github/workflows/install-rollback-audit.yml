@@ -1,0 +1,105 @@
+name: Isolated package install and rollback audit
+on:
+  push:
+    branches:
+      - ci/install-rollback-audit
+    paths:
+      - .github/workflows/install-rollback-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:stonking-20261117.1
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Bootstrap CA certificates from the signed official archive and pin the candidate snapshot
+        run: |
+          set -euxo pipefail
+          cat /etc/os-release
+          test "$(dpkg --print-architecture)" = amd64
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          ! grep -q '^Snapshot:' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i '/^Signed-By:/a Snapshot: 20261219T230000Z' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          apt-get update
+          apt-get install -y --no-remove --no-install-recommends git patch build-essential kmod
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify repository patch checksums
+        run: |
+          set -euxo pipefail
+          git -c safe.directory="$PWD" rev-parse HEAD
+          sha256sum --strict -c SHA256SUMS
+      - name: Exact signed packages and source, unprivileged build with tests enabled
+        run: |
+          set -euxo pipefail
+          apt-cache policy gir1.2-mutter-51 libmutter-51-0 mutter-common mutter-common-bin
+          apt-cache showsrc mutter | grep -E '^Version:'
+          apt-get install -y --no-remove devscripts dpkg-dev sudo \
+            gir1.2-mutter-51=51.0-1ubuntu3 libmutter-51-0=51.0-1ubuntu3 \
+            mutter-common=51.0-1ubuntu3 mutter-common-bin=51.0-1ubuntu3
+          apt-get -y --no-remove build-dep mutter=51.0-1ubuntu3
+          useradd --create-home --shell /bin/bash ci-builder
+          mkdir -p /tmp/mutter-reproduction-repo
+          cp -a . /tmp/mutter-reproduction-repo/
+          chown -R ci-builder:ci-builder /tmp/mutter-reproduction-repo
+          # Fetch exact source separately so the source audit is independent of build success.
+          mkdir /tmp/source-audit
+          chown ci-builder:ci-builder /tmp/source-audit
+          runuser -u ci-builder -- bash -c 'cd /tmp/source-audit && apt-get source mutter=51.0-1ubuntu3'
+          cd /tmp/source-audit/mutter-51.0
+          test "$(dpkg-parsechangelog -S Version)" = 51.0-1ubuntu3
+          sha256sum src/backends/native/meta-kms-connector.c src/backends/native/meta-kms-device.c src/backends/native/meta-kms.c src/backends/native/meta-thread.c src/backends/native/meta-thread-impl.c
+          sed -n '/^update_connector_in_impl (/,/^connection_change_timeout (/p' src/backends/native/meta-kms-connector.c
+          sed -n '/^meta_kms_device_update_states_in_impl (/,/^typedef struct/p' src/backends/native/meta-kms-device.c
+          sed -n '/^meta_kms_run_impl_task_sync (/,/^gboolean/p' src/backends/native/meta-kms.c
+          sed -n '/^run_impl_task_sync_user (/,/^[* ]*meta_thread_post_impl_task:/p' src/backends/native/meta-thread.c
+          grep -nE 'task->func|task->feedback|task->user_data|queue_task|dispatch|cancel' src/backends/native/meta-thread-impl.c
+          grep -A8 '^update_connector_in_impl (' src/backends/native/meta-kms-connector.c | grep -F 'meta_kms_device_update_states_in_impl'
+          cd /tmp/mutter-reproduction-repo
+          # Capture detailed output separately so public job logs stay small.
+          runuser -u ci-builder -- bash scripts/build.sh /home/ci-builder/work > /tmp/mutter-ci-build.log 2>&1 || { tail -100 /tmp/mutter-ci-build.log; exit 1; }
+          runuser -u ci-builder -- bash /tmp/mutter-reproduction-repo/scripts/packages.sh /home/ci-builder/work install
+          W=/home/ci-builder/work
+          grep -E '^(Ok:|Fail:|Skipped:|Timeout:)' "$W/build.log"
+          ! grep -Eq '^Fail:[[:space:]]+[1-9]' "$W/build.log"
+          cat "$W/source/SHA256SUMS" "$W/rollback/SHA256SUMS"
+          # This is an isolated disposable Ubuntu container, NOT a user's machine.
+          # Actual package transactions, no GUI, no KMS device.
+          pkgs=(gir1.2-mutter-51 libmutter-51-0 mutter-common mutter-common-bin)
+          selected=()
+          for p in "${pkgs[@]}"; do
+            mapfile -t match < <(for f in "$W/source/"*.deb; do
+              if [[ $(dpkg-deb -f "$f" Package) == "$p" && $(dpkg-deb -f "$f" Version) == '51.0-1ubuntu3+haiyan1' ]]; then echo "$f"; fi
+            done)
+            test "${#match[@]}" = 1
+            selected+=("${match[0]}")
+          done
+          (cd "$W/source" && sha256sum --strict -c SHA256SUMS)
+          apt-get -y --no-remove install "${selected[@]}"
+          for p in "${pkgs[@]}"; do test "$(dpkg-query -W -f='${Version}' "$p")" = 51.0-1ubuntu3+haiyan1; done
+          dpkg-query -W "${pkgs[@]}"
+          runuser -u ci-builder -- bash scripts/packages.sh "$W" rollback
+          (cd "$W/rollback" && sha256sum --strict -c SHA256SUMS)
+          apt-get -y --no-remove --allow-downgrades install "$W/rollback/"*.deb
+          while read -r p; do test -z "$p" || apt-mark auto "$p"; done < "$W/rollback/auto.txt"
+          while read -r p; do test -z "$p" || apt-mark manual "$p"; done < "$W/rollback/manual.txt"
+          for p in "${pkgs[@]}"; do test "$(dpkg-query -W -f='${Version}' "$p")" = 51.0-1ubuntu3; done
+          dpkg-query -W "${pkgs[@]}"
+          test -z "$(dpkg --audit)"
+          apt-get check
+          echo "PACKAGE INSTALL AND ROLLBACK PASS (container only, no graphical session or hardware)"
+
