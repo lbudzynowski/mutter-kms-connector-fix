@@ -1,0 +1,77 @@
+name: Audit exact Ubuntu source against GNOME 51.0
+on:
+  push:
+    branches:
+      - ci/source-integrity-audit
+    paths:
+      - .github/workflows/source-integrity-audit.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reproduce:
+    runs-on: ubuntu-latest
+    container:
+      image: ubuntu:stonking-20261117.1
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - name: Bootstrap CA certificates from the signed official archive and pin the candidate snapshot
+        run: |
+          set -euxo pipefail
+          cat /etc/os-release
+          test "$(dpkg --print-architecture)" = amd64
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates
+          test -f /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          ! grep -q '^Snapshot:' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i '/^Signed-By:/a Snapshot: 20261219T230000Z' /etc/apt/sources.list.d/ubuntu.sources
+          sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/ubuntu.sources
+          cat /etc/apt/sources.list.d/ubuntu.sources
+          apt-get update
+          apt-get install -y --no-remove --no-install-recommends git patch dpkg-dev
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify repository patch checksums
+        run: |
+          set -euxo pipefail
+          git -c safe.directory="$PWD" rev-parse HEAD
+          sha256sum --strict -c SHA256SUMS
+      - name: Compare exact signed Ubuntu source with upstream tag 51.0
+        run: |
+          set -euxo pipefail
+          useradd --create-home --shell /bin/bash ci-builder
+          mkdir /tmp/source-audit
+          chown ci-builder:ci-builder /tmp/source-audit
+          runuser -u ci-builder -- bash -c 'cd /tmp/source-audit && apt-get source mutter=51.0-1ubuntu3'
+          cd /tmp/source-audit/mutter-51.0
+          test "$(dpkg-parsechangelog -S Version)" = 51.0-1ubuntu3
+          cd src/backends/native
+          sha256sum meta-kms-connector.c meta-kms-device.c meta-kms.c meta-thread.c meta-thread-impl.c
+          # These are observed upstream 51.0 hashes, not package authenticity checks.
+          # Print relevant function bodies even if Ubuntu modifies the upstream files.
+          cat > /tmp/upstream.sha <<'HASHES'
+          f8e3e6af05e6ee2ebc7c15e562ebeda6c267fb491072403608654aabe6b70d36  meta-kms-connector.c
+          e819461918129786bf9f49d12df6fc5a294638a61a3ddc1528b9a82ef3d9d070  meta-kms-device.c
+          96a3a7632c83fdb2489ec6dac364f37c0b36fe8c945505931d5440290a3ecf1e  meta-kms.c
+          9c7f83ef6139230ec58f3432b48d26c6e5b46c3b6fc0e1820c0b624ee29f6548  meta-thread.c
+          23a4fce30a36ec38798f5d067741d36b676d7fb64a108144bd6a941d1005f2d3  meta-thread-impl.c
+          HASHES
+          if sha256sum --strict -c /tmp/upstream.sha; then
+            echo "All five exact-source files byte-match upstream tag"
+          else
+            echo "At least one Ubuntu source file differs from upstream tag; inspect functions"
+          fi
+          sed -n '/^update_connector_in_impl (/,/^connection_change_timeout (/p' meta-kms-connector.c
+          sed -n '/^meta_kms_device_update_states_in_impl (/,/^typedef struct/p' meta-kms-device.c
+          sed -n '/^meta_kms_run_impl_task_sync (/,/^gboolean/p' meta-kms.c
+          sed -n '/^run_impl_task_sync_user (/,/^[* ]*meta_thread_post_impl_task:/p' meta-thread.c
+          sed -n '/^meta_thread_impl_dispatch (/,/^meta_thread_impl_setup (/p' meta-thread-impl.c
+          sed -n '/^meta_thread_impl_queue_task (/,/^MetaSchedulingPriority/p' meta-thread-impl.c
+          grep -A8 '^update_connector_in_impl (' meta-kms-connector.c | grep -F 'meta_kms_device_update_states_in_impl'
