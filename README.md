@@ -2,6 +2,8 @@
 
 Independent reproduction and adaptation of Peter Uithoven's connector-reference lifetime fix for Mutter 51.0. **This is a local, experimental downstream patch, not a released upstream fix.** It is intended for Ubuntu 26.10 (stonking), amd64, specifically the Ubuntu source package `mutter 51.0-1ubuntu3`. Do not install these packages on another release, a different Mutter ABI, or a system that has already received a superseding fix.
 
+**Review status:** independent review identified missing source/archive verification and a clean rebuild. This is a research reproduction record. Do not treat it as an approved installation guide or an upstream fix.
+
 ## Problem
 
 The GNOME Wayland compositor (GNOME Shell 51) aborted with SIGABRT when the native KMS connector state changed with external DisplayPort displays:
@@ -26,6 +28,8 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
 
 **Before starting:** Save work and maintain a usable local text console (Ctrl+Alt+F3), a recovery boot option, and a backup. A bad compositor build can prevent GUI login. These instructions deliberately stop on version drift. Never use `apt --allow-unauthenticated`, `--force`, or remove packages to force this build. All commands below run on your own test machine, not a remote-only session. The source/package versions must still be available through a trusted, signed Ubuntu archive; if not, obtain the exact versions from an official Ubuntu archive/snapshot or stop.
 
+The operator obtained the exact source and four binaries through signed Ubuntu stonking APT sources during the original December 19–20 build. If the live index has moved on, the [Ubuntu Snapshot Service](https://snapshot.ubuntu.com/) supports time-pinned archive selection. Candidate snapshot ID: `20261219T230000Z` (original source/build window); **the exact snapshot contents and signatures have not been independently fetched/verified here**. In an isolated test VM, test `sudo apt update --snapshot 20261219T230000Z`, `apt-cache policy libmutter-51-0 mutter-common mutter-common-bin gir1.2-mutter-51` and `apt-cache showsrc mutter`. Confirm all four binary versions and the exact source version `51.0-1ubuntu3`, from the official signed archive. Expected source control file: `mutter_51.0-1ubuntu3.dsc` in the main mutter package pool. Stop if unavailable; do not rely on an unverified raw URL. A fully independent clean build and archive verification are still review blockers.
+
 1. Check the baseline:
 
     ```bash
@@ -41,14 +45,14 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
 
     ```bash
     sudo apt update
-    sudo apt-get -s install build-essential devscripts dpkg-dev patch
+    sudo apt-get -s install build-essential git devscripts dpkg-dev patch
     sudo apt-get -s build-dep mutter=51.0-1ubuntu3
     ```
 
     Review the simulations; stop if they remove/downgrade unrelated packages. Install build tools and dependencies explicitly (no automatic confirmation):
 
     ```bash
-    sudo apt-get --no-remove install build-essential devscripts dpkg-dev patch
+    sudo apt-get --no-remove install build-essential git devscripts dpkg-dev patch
     sudo apt-get --no-remove build-dep mutter=51.0-1ubuntu3
     ```
 
@@ -57,6 +61,8 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
     ```bash
     git clone https://github.com/lbudzynowski/mutter-kms-connector-fix.git
     cd mutter-kms-connector-fix
+    # Record exact revision; approved reviewed commit must be supplied by reviewer.
+    git rev-parse HEAD
     bash scripts/build.sh "$HOME/mutter-kms-reference-work"
     ```
 
@@ -68,7 +74,7 @@ The two-hunk adaptation in [patches/kms-connector-reference.patch](patches/kms-c
     bash scripts/packages.sh "$HOME/mutter-kms-reference-work" install
     ```
 
-    The helper runs a dry run only. Review it. It then prints an exact apt command, which you may run manually from a local TTY if you explicitly choose to install. It must not remove packages or upgrade/downgrade other package families. Reboot after installation (save work first). No daemon/service is automatically restarted by this repository.
+    Do not perform installation until an independent reviewer confirms the source, build and exact revision. The helper runs a dry run only and rejects a removal or any package set other than the expected four. Review it. It also checks an exact four-file manifest and prints a checksum command and exact apt command, which you may run manually from a local TTY if you explicitly choose to install. It must not remove packages or upgrade/downgrade other package families. Reboot after installation (save work first). No daemon/service is automatically restarted by this repository.
 
 5. Confirm the four packages are now the local version, and test the original failure scenario from a local console. To test live, first save work; a compositor abort loses the current graphical session. Do not test exclusively via SSH:
     - Note start time (`START=$(date +%s)`), exercise external monitor reconnect and normal suspend/resume.

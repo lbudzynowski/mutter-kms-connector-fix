@@ -52,12 +52,15 @@ DEBFULLNAME="Local KMS builder" DEBEMAIL="local-builder@localhost" dch --force-d
 unset DEB_BUILD_OPTIONS DEB_BUILD_PROFILES
 dpkg-buildpackage -us -uc -b -j"${JOBS:-4}" 2>&1 | tee "$work/build.log"
 cd "$work/source"
+selected=()
 for p in "${pkgs[@]}"; do
   matches=0
   for f in *.deb; do
-    if [[ $(dpkg-deb -f "$f" Package) = "$p" && $(dpkg-deb -f "$f" Version) = "$new" ]]; then matches=$((matches+1)); fi
+    if [[ $(dpkg-deb -f "$f" Package) = "$p" && $(dpkg-deb -f "$f" Version) = "$new" ]]; then matches=$((matches+1)); selected+=("$f"); fi
   done
   [[ $matches = 1 ]] || die "Built package missing/duplicate: $p"
 done
+sha256sum -- "${selected[@]}" > SHA256SUMS
+sha256sum --strict -c SHA256SUMS
 grep -E '^(Ok:|Fail:|Skipped:|Timeout:)' "$work/build.log" || true
 printf 'Build finished. Review full test log: %s/build.log\n' "$work"
